@@ -57,15 +57,24 @@ function LoginForm() {
           </div>
         )}
 
+        {/* type="password" だと macOS のセキュア入力が有効になり Clipy などの
+            クリップボードツールが使えなくなるため、通常の入力欄を CSS で伏せ字にしている。
+            （ブラウザにパスワードを保存させない効果もある） */}
         <input
-          type="password"
+          type="text"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           placeholder="パスワード"
           autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          data-1p-ignore
+          data-lpignore="true"
           autoFocus
           required
           disabled={isLoading}
+          style={{ WebkitTextSecurity: 'disc' } as React.CSSProperties}
           className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-transparent"
         />
 
