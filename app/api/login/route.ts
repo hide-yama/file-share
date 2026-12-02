@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createHash } from 'crypto';
 import {
   SESSION_COOKIE,
-  SESSION_MAX_AGE_SECONDS,
   createSessionToken,
   timingSafeEqual,
 } from '@/lib/session';
@@ -59,12 +58,13 @@ export async function POST(request: NextRequest) {
 
   attempts.delete(ip);
   const res = NextResponse.json({ success: true });
-  res.cookies.set(SESSION_COOKIE, await createSessionToken(), {
+  const { token, maxAge } = await createSessionToken();
+  res.cookies.set(SESSION_COOKIE, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
     path: '/',
-    maxAge: SESSION_MAX_AGE_SECONDS,
+    maxAge,
   });
   return res;
 }

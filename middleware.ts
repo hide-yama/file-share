@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { SESSION_COOKIE, verifySessionToken } from '@/lib/session';
+import { SESSION_COOKIE, refreshSessionToken, verifySessionToken } from '@/lib/session';
 
 // ログイン不要（公開）のパス
 //   /login, /api/login        … ログイン画面
@@ -27,8 +27,22 @@ export async function middleware(request: NextRequest) {
 
   if (isPublic(pathname)) return NextResponse.next();
 
-  const ok = await verifySessionToken(request.cookies.get(SESSION_COOKIE)?.value);
-  if (ok) return NextResponse.next();
+  const session = await verifySessionToken(request.cookies.get(SESSION_COOKIE)?.value);
+  if (session) {
+    // 操作があったので期限を延長（最後の操作から1時間、ログインから最大8時間）
+    const res = NextResponse.next();
+    const refreshed = await refreshSessionToken(session);
+    if (refreshed) {
+      res.cookies.set(SESSION_COOKIE, refreshed.token, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/',
+        maxAge: refreshed.maxAge,
+      });
+    }
+    return res;
+  }
 
   if (pathname.startsWith('/api/')) {
     return NextResponse.json({ success: false, error: 'ログインが必要です' }, { status: 401 });
