@@ -32,14 +32,30 @@ export async function PUT(request: NextRequest, { params }: Params) {
     return NextResponse.json({ success: false, error: 'ルームが見つかりません' }, { status: 404 });
   }
 
+  const raw = await request.text();
   let content: unknown;
+  let parseError = '';
   try {
-    ({ content } = await request.json());
-  } catch {
-    /* noop */
+    ({ content } = JSON.parse(raw));
+  } catch (e) {
+    parseError = e instanceof Error ? e.message : String(e);
   }
   if (typeof content !== 'string' || content.length > MAX_CONTENT_LENGTH) {
-    return NextResponse.json({ success: false, error: '内容が不正です' }, { status: 400 });
+    // 原因調査用（本文は記録しない）
+    console.warn('[text PUT 400]', {
+      contentType: request.headers.get('content-type'),
+      contentLength: request.headers.get('content-length'),
+      bodyBytes: raw.length,
+      bodyHead: raw.slice(0, 12).replace(/[^\x20-\x7e]/g, '?'),
+      parseError,
+      contentType2: typeof content,
+      contentLen: typeof content === 'string' ? content.length : null,
+    });
+    const error =
+      typeof content === 'string'
+        ? `文字数が多すぎます（${content.length.toLocaleString()}文字 / 上限${MAX_CONTENT_LENGTH.toLocaleString()}文字）`
+        : '送信内容を読み取れませんでした（通信経路で内容が変更された可能性があります）';
+    return NextResponse.json({ success: false, error }, { status: 400 });
   }
 
   const { data, error } = await supabaseAdmin

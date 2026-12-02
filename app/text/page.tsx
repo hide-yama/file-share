@@ -21,7 +21,9 @@ async function callRoomApi(path: string, init?: RequestInit): Promise<TextRoom> 
     window.location.href = '/login?next=/text';
     throw new Error('ログインが必要です');
   }
-  const result = await res.json();
+  const result = await res.json().catch(() => {
+    throw new Error(`サーバーから想定外の応答がありました（${res.status}）`);
+  });
   if (!result.success) throw new Error(result.error || 'エラーが発生しました');
   return result.data;
 }
@@ -105,8 +107,8 @@ export default function TextSharePage() {
         body: JSON.stringify({ content: newContent }),
       });
       setCurrentRoom(data);
-    } catch {
-      setError('保存に失敗しました');
+    } catch (e) {
+      setError(`保存に失敗しました${e instanceof Error && e.message ? `：${e.message}` : ''}`);
       return;
     }
     setLastUpdated(new Date());
