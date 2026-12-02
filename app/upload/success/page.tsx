@@ -1,38 +1,35 @@
 'use client';
 
 import { useState, useEffect, Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
 import { Copy, Download, QrCode, CheckCircle, Clock, Eye, EyeOff, Sparkles, Shield, Link } from 'lucide-react';
 import QRCode from 'qrcode';
 import { formatDate } from '@/utils/format';
 
 interface SuccessData {
-  projectId: string;
-  password: string;
-  shareUrl: string;
+  accessCode: string;
+  receiveUrl: string;
   expiresAt: string;
   files: {
     name: string;
     size: number;
-    url: string;
   }[];
 }
 
 function SuccessPageContent() {
-  const searchParams = useSearchParams();
   const [successData, setSuccessData] = useState<SuccessData | null>(null);
   const [qrCodeUrl, setQrCodeUrl] = useState<string>('');
   const [showPassword, setShowPassword] = useState(false);
   const [copySuccess, setCopySuccess] = useState<{ [key: string]: boolean }>({});
 
   useEffect(() => {
-    const data = searchParams.get('data');
+    // 共有コードは URL ではなく sessionStorage で受け取る（ブラウザ履歴に残さないため）
+    const data = sessionStorage.getItem('uploadResult');
     if (data) {
       try {
-        const parsedData = JSON.parse(decodeURIComponent(data));
+        const parsedData = JSON.parse(data);
         setSuccessData(parsedData);
         
-        QRCode.toDataURL(parsedData.shareUrl, {
+        QRCode.toDataURL(parsedData.receiveUrl, {
           width: 200,
           margin: 2,
           color: {
@@ -44,7 +41,7 @@ function SuccessPageContent() {
         console.error('データの解析に失敗しました:', error);
       }
     }
-  }, [searchParams]);
+  }, []);
 
   const copyToClipboard = async (text: string, key: string) => {
     try {
@@ -93,7 +90,7 @@ function SuccessPageContent() {
             ファイル共有準備完了
           </h1>
           <p className="text-xl text-gray-600 max-w-2xl mx-auto">
-            共有URLとパスワードが生成されました
+            共有コードが生成されました
           </p>
         </div>
 
@@ -124,17 +121,17 @@ function SuccessPageContent() {
                 <div>
                   <label className="block text-sm font-semibold text-gray-700 mb-3 flex items-center">
                     <Sparkles className="h-4 w-4 mr-2 text-purple-600" />
-                    共有URL
+                    受け取りページ（共通）
                   </label>
                   <div className="flex">
                     <input
                       type="text"
-                      value={successData.shareUrl}
+                      value={successData.receiveUrl}
                       readOnly
                       className="flex-1 block w-full rounded-l-xl border-0 bg-white/80 backdrop-blur-sm text-sm px-4 py-3 shadow-sm text-gray-800"
                     />
                     <button
-                      onClick={() => copyToClipboard(successData.shareUrl, 'url')}
+                      onClick={() => copyToClipboard(successData.receiveUrl, 'url')}
                       className="inline-flex items-center px-4 py-3 bg-gradient-to-r from-blue-500 to-purple-500 text-white rounded-r-xl hover:from-blue-600 hover:to-purple-600 transition-all duration-200 shadow-sm"
                     >
                       {copySuccess.url ? (
@@ -149,12 +146,12 @@ function SuccessPageContent() {
                 <div>
                   <label className="block text-sm font-semibold text-gray-700 mb-3 flex items-center">
                     <Shield className="h-4 w-4 mr-2 text-purple-600" />
-                    アクセスパスワード
+                    共有コード（これだけで受け取れます）
                   </label>
                   <div className="flex">
                     <input
                       type={showPassword ? 'text' : 'password'}
-                      value={successData.password}
+                      value={successData.accessCode}
                       readOnly
                       className="flex-1 block w-full rounded-l-xl border-0 bg-white/80 backdrop-blur-sm text-sm px-4 py-3 shadow-sm font-mono text-gray-800"
                     />
@@ -169,7 +166,7 @@ function SuccessPageContent() {
                       )}
                     </button>
                     <button
-                      onClick={() => copyToClipboard(successData.password, 'password')}
+                      onClick={() => copyToClipboard(successData.accessCode, 'password')}
                       className="inline-flex items-center px-4 py-3 bg-gradient-to-r from-green-500 to-blue-500 text-white rounded-r-xl hover:from-green-600 hover:to-blue-600 transition-all duration-200 shadow-sm"
                     >
                       {copySuccess.password ? (
@@ -212,11 +209,11 @@ function SuccessPageContent() {
                   <ul className="text-sm text-gray-700 space-y-3">
                     <li className="flex items-center">
                       <div className="w-2 h-2 bg-gradient-to-r from-blue-500 to-purple-500 rounded-full mr-3"></div>
-                      パスワードを安全に保管してください
+                      共有コードを知っている人は誰でもダウンロードできます
                     </li>
                     <li className="flex items-center">
                       <div className="w-2 h-2 bg-gradient-to-r from-purple-500 to-pink-500 rounded-full mr-3"></div>
-                      URLとパスワードを別々に共有することを推奨
+                      共有コードはこの画面を閉じると再表示できません
                     </li>
                     <li className="flex items-center">
                       <div className="w-2 h-2 bg-gradient-to-r from-green-500 to-blue-500 rounded-full mr-3"></div>
@@ -261,7 +258,7 @@ function SuccessPageContent() {
 
           <div className="flex flex-col sm:flex-row gap-6">
             <button
-              onClick={() => window.open(successData.shareUrl, '_blank')}
+              onClick={() => window.open(successData.receiveUrl, '_blank')}
               className="group relative flex-1 inline-flex items-center justify-center px-8 py-4 overflow-hidden font-semibold transition duration-300 ease-out rounded-2xl shadow-xl hover:shadow-2xl transform hover:-translate-y-1"
             >
               <span className="absolute inset-0 w-full h-full bg-gradient-to-br from-blue-600 via-purple-600 to-pink-600"></span>

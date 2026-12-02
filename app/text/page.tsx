@@ -3,14 +3,27 @@
 import { useState, useEffect, useRef } from 'react';
 import { MessageSquare, Users, Copy, Check, ClipboardPaste } from 'lucide-react';
 import Header from '@/components/Header';
-import { createBrowserClient } from '@/lib/supabase-client';
 
 interface TextRoom {
-  id: string;
   room_id: string;
   content: string;
-  created_at: string;
   updated_at: string;
+  clears_at: string | null;
+}
+
+async function callRoomApi(path: string, init?: RequestInit): Promise<TextRoom> {
+  const res = await fetch(path, {
+    ...init,
+    headers: { 'Content-Type': 'application/json' },
+    cache: 'no-store',
+  });
+  if (res.status === 401) {
+    window.location.href = '/login?next=/text';
+    throw new Error('ログインが必要です');
+  }
+  const result = await res.json();
+  if (!result.success) throw new Error(result.error || 'エラーが発生しました');
+  return result.data;
 }
 
 export default function TextSharePage() {
@@ -29,35 +42,13 @@ export default function TextSharePage() {
   const [currentRoom, setCurrentRoom] = useState<TextRoom | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const supabase = createBrowserClient();
-
-  // Generate random room ID (4 characters, lowercase alphabet only)
-  const generateRoomId = () => {
-    const chars = 'abcdefghijklmnopqrstuvwxyz';
-    let result = '';
-    for (let i = 0; i < 4; i++) {
-      result += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    return result;
-  };
 
   // Create new room
   const createRoom = async () => {
     try {
-      const newRoomId = generateRoomId();
-      
-      const { data, error } = await supabase
-        .from('text_rooms')
-        .insert({
-          room_id: newRoomId,
-          content: ''
-        })
-        .select()
-        .single();
-
-      if (error) throw error;
-
-      setRoomId(newRoomId);
+      const data = await callRoomApi('/api/text/rooms', { method: 'POST' });
+      setRoomId(data.room_id);
+      setContent('');
       setIsCreating(false);
       setIsInRoom(true);
       setCurrentRoom(data);
@@ -69,23 +60,15 @@ export default function TextSharePage() {
   // Join existing room
   const joinRoom = async () => {
     try {
-      const { data, error } = await supabase
-        .from('text_rooms')
-        .select('*')
-        .eq('room_id', roomId)
-        .single();
-
-      if (error || !data) {
-        setError('ルームが見つかりません');
-        return;
-      }
-
+      const id = roomId.trim().toLowerCase();
+      const data = await callRoomApi(`/api/text/rooms/${encodeURIComponent(id)}`);
+      setRoomId(data.room_id);
       setContent(data.content || '');
       setIsInRoom(true);
       setCurrentRoom(data);
       setLastUpdated(new Date());
     } catch {
-      setError('ルームへの参加に失敗しました');
+      setError('ルームが見つかりません');
     }
   };
 
@@ -97,13 +80,10 @@ export default function TextSharePage() {
       saveTimerRef.current = null;
     }
 
-    const { data, error } = await supabase
-      .from('text_rooms')
-      .select('*')
-      .eq('room_id', roomId)
-      .single();
-
-    if (error || !data) {
+    let data: TextRoom;
+    try {
+      data = await callRoomApi(`/api/text/rooms/${encodeURIComponent(roomId)}`);
+    } catch {
       setError('最新データの取得に失敗しました');
       return null;
     }
@@ -119,12 +99,13 @@ export default function TextSharePage() {
   const saveContent = async (newContent: string) => {
     if (!currentRoom) return;
 
-    const { error } = await supabase
-      .from('text_rooms')
-      .update({ content: newContent, updated_at: new Date().toISOString() })
-      .eq('room_id', roomId);
-
-    if (error) {
+    try {
+      const data = await callRoomApi(`/api/text/rooms/${encodeURIComponent(roomId)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ content: newContent }),
+      });
+      setCurrentRoom(data);
+    } catch {
       setError('保存に失敗しました');
       return;
     }
@@ -294,7 +275,7 @@ export default function TextSharePage() {
                           joinRoom();
                         }
                       }}
-                      placeholder="例: abc123def456"
+                      placeholder="例: abcd"
                       className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:border-transparent"
                     />
                   </div>
@@ -402,6 +383,12 @@ export default function TextSharePage() {
                   </span>
                 )}
               </div>
+              <p className="mt-2 text-xs text-gray-500">
+                貼り付けた内容は最後の更新から1時間で自動的に消去されます
+                {currentRoom?.clears_at && (
+                  <>（{formatLastUpdated(new Date(currentRoom.clears_at))} に消去予定）</>
+                )}
+              </p>
             </div>
           </div>
         </div>

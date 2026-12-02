@@ -99,7 +99,7 @@ export default function UploadPage() {
         throw new Error(result.error || 'プロジェクトの作成に失敗しました');
       }
 
-      const { projectId, password, uploadConfigs } = result.data;
+      const { accessCode, expiresAt, uploadConfigs } = result.data;
       const supabase = createBrowserClient();
       
       // Step 2: 各ファイルを直接Supabase Storageにアップロード
@@ -118,9 +118,8 @@ export default function UploadPage() {
           // Supabase Storageに直接アップロード
           const { error: uploadError } = await supabase.storage
             .from('project-files')
-            .upload(config.storagePath, file, {
-              cacheControl: '3600',
-              upsert: false
+            .uploadToSignedUrl(config.storagePath, config.uploadToken, file, {
+              cacheControl: '3600'
             });
           
           if (uploadError) {
@@ -129,7 +128,6 @@ export default function UploadPage() {
             uploadedFiles.push({
               name: config.fileName,
               size: file.size,
-              url: `/api/download/${projectId}/${encodeURIComponent(config.fileName)}`
             });
             setUploadProgress(prev => ({ ...prev, [progressKey]: 100 }));
           }
@@ -148,16 +146,15 @@ export default function UploadPage() {
       }
       
       // Step 3: 成功ページへ遷移
+      // 共有コードは URL に載せない（ブラウザ履歴に残さないため）。このタブ内だけで受け渡す
       const successData = {
-        projectId,
-        password,
-        shareUrl: `${window.location.origin}/share/${projectId}`,
-        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+        accessCode,
+        receiveUrl: `${window.location.origin}/share`,
+        expiresAt,
         files: uploadedFiles
       };
-      
-      const queryParam = encodeURIComponent(JSON.stringify(successData));
-      router.push(`/upload/success?data=${queryParam}`);
+      sessionStorage.setItem('uploadResult', JSON.stringify(successData));
+      router.push('/upload/success');
     } catch (error) {
       console.error('アップロードに失敗しました:', error);
       setError(error instanceof Error ? error.message : 'アップロードに失敗しました。もう一度お試しください。');

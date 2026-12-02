@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
-import { generatePassword } from '@/utils/password';
+import { generateAccessCode, hashAccessCode } from '@/utils/access-code';
 import { isFileAllowed, isFileSizeAllowed, isProjectSizeAllowed, sanitizeFilename, getClientIP } from '@/utils/security';
 
 interface DirectUploadRequest {
@@ -14,11 +14,12 @@ interface DirectUploadRequest {
 interface DirectUploadResponse {
   success: boolean;
   data?: {
-    projectId: string;
-    password: string;
+    accessCode: string;
+    expiresAt: string;
     uploadConfigs: {
       fileName: string;
       storagePath: string;
+      uploadToken: string;
     }[];
   };
   error?: string;
@@ -87,7 +88,8 @@ export async function POST(request: NextRequest): Promise<NextResponse<DirectUpl
       validatedFiles.push({ ...file, sanitizedName });
     }
 
-    const password = generatePassword();
+    // 共有コード（16文字）。DB にはハッシュのみ保存する
+    const accessCode = generateAccessCode();
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + 7);
 
@@ -96,7 +98,8 @@ export async function POST(request: NextRequest): Promise<NextResponse<DirectUpl
       .from('projects')
       .insert({
         name: projectName,
-        password,
+        password: null,
+        access_code_hash: hashAccessCode(accessCode),
         expires_at: expiresAt.toISOString(),
         total_size: totalSize
       })
@@ -111,11 +114,24 @@ export async function POST(request: NextRequest): Promise<NextResponse<DirectUpl
       }, { status: 500 });
     }
 
-    // アップロード設定を生成
-    const uploadConfigs = validatedFiles.map(file => ({
-      fileName: file.sanitizedName,
-      storagePath: `${project.id}/${file.sanitizedName}`
-    }));
+    // アップロード設定を生成（ブラウザは署名付きアップロードURLのトークンでのみアップロード可能）
+    const uploadConfigs: { fileName: string; storagePath: string; uploadToken: string }[] = [];
+    for (const file of validatedFiles) {
+      const storagePath = `${project.id}/${file.sanitizedName}`;
+      const { data: signed, error: signError } = await supabaseAdmin.storage
+        .from('project-files')
+        .createSignedUploadUrl(storagePath);
+
+      if (signError || !signed) {
+        console.error('Signed upload URL error:', signError);
+        await supabaseAdmin.from('projects').delete().eq('id', project.id);
+        return NextResponse.json({
+          success: false,
+          error: 'アップロードの準備に失敗しました'
+        }, { status: 500 });
+      }
+      uploadConfigs.push({ fileName: file.sanitizedName, storagePath, uploadToken: signed.token });
+    }
 
     // ファイル情報をデータベースに事前登録
     const dbFiles = validatedFiles.map(file => ({
@@ -160,8 +176,8 @@ export async function POST(request: NextRequest): Promise<NextResponse<DirectUpl
     return NextResponse.json({
       success: true,
       data: {
-        projectId: project.id,
-        password,
+        accessCode,
+        expiresAt: expiresAt.toISOString(),
         uploadConfigs
       }
     });
