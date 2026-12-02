@@ -43,15 +43,11 @@ ALTER TABLE projects ENABLE ROW LEVEL SECURITY;
 ALTER TABLE files ENABLE ROW LEVEL SECURITY;
 ALTER TABLE access_logs ENABLE ROW LEVEL SECURITY;
 
--- RLS ポリシー: 認証不要でアクセス可能（パスワード認証はアプリケーション層で実装）
--- プロジェクト
-CREATE POLICY "Allow public access to projects" ON projects FOR ALL USING (true);
-
--- ファイル
-CREATE POLICY "Allow public access to files" ON files FOR ALL USING (true);
-
--- アクセスログ
-CREATE POLICY "Allow public access to access_logs" ON access_logs FOR ALL USING (true);
+-- RLS ポリシーは作成しない。
+-- これらのテーブルはサーバー側 API が Service Role Key (supabaseAdmin) からのみ操作する。
+-- Service Role は RLS をバイパスするため、ポリシー無し＝anon / authenticated は全拒否となる。
+-- ※ USING (true) のポリシーを作ると anon キーで全データ(パスワード含む)が読めてしまうので禁止。
+REVOKE ALL ON projects, files, access_logs FROM anon, authenticated;
 
 -- 自動削除用のファンクション
 CREATE OR REPLACE FUNCTION delete_expired_projects()
@@ -69,7 +65,8 @@ BEGIN
   
   RETURN deleted_count;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql
+SET search_path = public;
 
 -- ストレージバケット作成（手動で実行）
 -- Supabaseコンソールで以下を実行：
@@ -77,9 +74,10 @@ $$ LANGUAGE plpgsql;
 
 -- バケットポリシー設定（手動で実行）
 -- Supabaseコンソールで以下を実行：
+-- ブラウザからの直接アップロード(新規作成)のみ許可。
+-- 閲覧は API の署名付きURL、削除は API (service role) で行うため、SELECT / DELETE ポリシーは作らない。
 /*
--- 認証不要でアップロード・ダウンロード可能
-CREATE POLICY "Allow public uploads" ON storage.objects FOR INSERT WITH CHECK (bucket_id = 'project-files');
-CREATE POLICY "Allow public downloads" ON storage.objects FOR SELECT USING (bucket_id = 'project-files');
-CREATE POLICY "Allow public deletes" ON storage.objects FOR DELETE USING (bucket_id = 'project-files');
+CREATE POLICY "project-files anon upload only" ON storage.objects
+  FOR INSERT TO anon, authenticated
+  WITH CHECK (bucket_id = 'project-files');
 */
