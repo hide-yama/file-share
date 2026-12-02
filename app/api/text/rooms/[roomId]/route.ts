@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { ROOM_ID_PATTERN, toView } from '@/lib/text-rooms';
 
-const MAX_CONTENT_LENGTH = 100_000;
+// Vercel の受信上限(4.5MB)に収まるよう、日本語(1文字3バイト)でも約3MBまで
+const MAX_CONTENT_LENGTH = 1_000_000;
 
 type Params = { params: Promise<{ roomId: string }> };
 
